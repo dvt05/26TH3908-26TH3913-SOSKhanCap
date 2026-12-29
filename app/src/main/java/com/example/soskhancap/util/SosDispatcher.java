@@ -19,6 +19,7 @@ import com.example.soskhancap.data.CloudSyncManager;
 import com.example.soskhancap.data.PrefsManager;
 import com.example.soskhancap.data.SosDbHelper;
 import com.example.soskhancap.model.ContactItem;
+import com.example.soskhancap.model.MedicalProfile;
 import com.example.soskhancap.model.SosHistoryItem;
 
 import java.text.SimpleDateFormat;
@@ -85,13 +86,23 @@ public class SosDispatcher {
     }
 
     public static String buildSosSmsText(String customMessage, String mapsLink) {
+        return buildSosSmsText(customMessage, mapsLink, "");
+    }
+
+    public static String buildSosSmsText(String customMessage, String mapsLink, String medicalSummary) {
         String base = (customMessage == null || customMessage.trim().isEmpty())
                 ? PrefsManager.DEFAULT_SOS_MESSAGE
                 : customMessage.trim();
+        StringBuilder sb = new StringBuilder(base);
         if (mapsLink != null && !mapsLink.trim().isEmpty()) {
-            return base + "\nVị trí của tôi: " + mapsLink.trim();
+            sb.append("\nVị trí của tôi: ").append(mapsLink.trim());
+        } else {
+            sb.append("\n(Chưa lấy được tọa độ GPS)");
         }
-        return base + "\n(Chưa lấy được tọa độ GPS)";
+        if (medicalSummary != null && !medicalSummary.trim().isEmpty()) {
+            sb.append("\n").append(medicalSummary.trim());
+        }
+        return sb.toString();
     }
 
     public void dispatch(boolean fromBackground, DispatchCallback callback) {
@@ -108,7 +119,10 @@ public class SosDispatcher {
         }
 
         locationHelper.fetchCurrentLocation(locationResult -> {
-            String smsBody = buildSosSmsText(prefsManager.getSosMessage(), locationResult.mapsLink);
+            MedicalProfile medical = prefsManager.getMedicalProfile();
+            String medicalSummary = medical.isIncludeInSms() ? medical.toSmsSummary() : "";
+            String smsBody = buildSosSmsText(prefsManager.getSosMessage(), locationResult.mapsLink, medicalSummary);
+
             boolean airplaneOn = isAirplaneModeOn();
             boolean simReady = isSimReady();
             boolean canSendSms = PermissionHelper.hasPermission(context, Manifest.permission.SEND_SMS);
@@ -143,7 +157,6 @@ public class SosDispatcher {
             } else if (airplaneOn || !simReady) {
                 callNote = "không thể gọi (không có SIM/mạng di động)";
             } else if (fromBackground) {
-                // Android 10-15 chặn mở màn hình cuộc gọi trực tiếp từ nền, nên hiện thông báo ưu tiên để chạm gọi ngay
                 showTapToCallNotification(primary);
                 callNotifShown = true;
                 callNote = "đã hiện thông báo bấm gọi " + primary.getName();
@@ -197,7 +210,6 @@ public class SosDispatcher {
                 false
         );
 
-        // Luôn lưu SQLite trước (offline-first) rồi mới đồng bộ lên Firestore để không mất dữ liệu khi mất mạng
         long rowId = dbHelper.insertHistory(draft);
         if (rowId > 0) {
             SosHistoryItem saved = new SosHistoryItem(

@@ -27,6 +27,8 @@ public class SettingsActivity extends AppCompatActivity {
     private EditText edtSosMessage;
     private Button btnSaveMessage;
     private Button btnResetMessage;
+    private SwitchCompat switchSiren;
+    private SwitchCompat switchFlash;
     private SeekBar seekSensitivity;
     private TextView tvSensitivityLabel;
     private SwitchCompat switchBackground;
@@ -65,6 +67,8 @@ public class SettingsActivity extends AppCompatActivity {
         edtSosMessage = findViewById(R.id.edtSosMessage);
         btnSaveMessage = findViewById(R.id.btnSaveMessage);
         btnResetMessage = findViewById(R.id.btnResetMessage);
+        switchSiren = findViewById(R.id.switchSiren);
+        switchFlash = findViewById(R.id.switchFlash);
         seekSensitivity = findViewById(R.id.seekSensitivity);
         tvSensitivityLabel = findViewById(R.id.tvSensitivityLabel);
         switchBackground = findViewById(R.id.switchBackground);
@@ -73,6 +77,8 @@ public class SettingsActivity extends AppCompatActivity {
 
     private void loadSavedSettings() {
         edtSosMessage.setText(prefsManager.getSosMessage());
+        switchSiren.setChecked(prefsManager.isSirenEnabled());
+        switchFlash.setChecked(prefsManager.isFlashEnabled());
 
         int sensitivity = prefsManager.getShakeSensitivity();
         seekSensitivity.setProgress(sensitivity - 1);
@@ -102,6 +108,9 @@ public class SettingsActivity extends AppCompatActivity {
             Toast.makeText(this, "Đã khôi phục nội dung mặc định.", Toast.LENGTH_SHORT).show();
         });
 
+        switchSiren.setOnCheckedChangeListener((btn, checked) -> prefsManager.setSirenEnabled(checked));
+        switchFlash.setOnCheckedChangeListener((btn, checked) -> prefsManager.setFlashEnabled(checked));
+
         seekSensitivity.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             @Override
             public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
@@ -109,7 +118,6 @@ public class SettingsActivity extends AppCompatActivity {
                 updateSensitivityLabel(level);
                 if (fromUser) {
                     prefsManager.setShakeSensitivity(level);
-                    // Cập nhật ngay ngưỡng lắc cho Service đang chạy nền mà không cần khởi động lại app
                     ShakeMonitorService.notifySensitivityChanged(SettingsActivity.this);
                 }
             }

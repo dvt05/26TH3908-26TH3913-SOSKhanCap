@@ -11,9 +11,11 @@
     <string name="sos_label">SOS</string>
     <string name="sos_sub_label">NHẤN ĐỂ KÊU CỨU</string>
     <string name="nav_contacts">Danh bạ</string>
+    <string name="nav_medical">Thẻ Y tế</string>
     <string name="nav_history">Lịch sử</string>
     <string name="nav_settings">Cài đặt</string>
     <string name="title_contacts">Người thân khẩn cấp</string>
+    <string name="title_medical">Thẻ Y tế Khẩn cấp</string>
     <string name="title_history">Lịch sử SOS</string>
     <string name="title_settings">Cài đặt hệ thống</string>
 </resources>

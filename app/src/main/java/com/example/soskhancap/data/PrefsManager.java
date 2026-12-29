@@ -3,6 +3,8 @@ package com.example.soskhancap.data;
 import android.content.Context;
 import android.content.SharedPreferences;
 
+import com.example.soskhancap.model.MedicalProfile;
+
 public class PrefsManager {
 
     public static final int SENSITIVITY_LOW = 1;
@@ -16,6 +18,15 @@ public class PrefsManager {
     private static final String KEY_SOS_MESSAGE = "sos_message";
     private static final String KEY_SHAKE_SENSITIVITY = "shake_sensitivity";
     private static final String KEY_BACKGROUND_ENABLED = "background_enabled";
+    private static final String KEY_SIREN_ENABLED = "siren_enabled";
+    private static final String KEY_FLASH_ENABLED = "flash_enabled";
+
+    private static final String KEY_MED_NAME = "med_full_name";
+    private static final String KEY_MED_BLOOD = "med_blood_type";
+    private static final String KEY_MED_ALLERGIES = "med_allergies";
+    private static final String KEY_MED_CONDITIONS = "med_conditions";
+    private static final String KEY_MED_ADDRESS = "med_address_note";
+    private static final String KEY_MED_INCLUDE_SMS = "med_include_sms";
 
     private final SharedPreferences prefs;
 
@@ -59,5 +70,43 @@ public class PrefsManager {
 
     public void setBackgroundEnabled(boolean enabled) {
         prefs.edit().putBoolean(KEY_BACKGROUND_ENABLED, enabled).apply();
+    }
+
+    public boolean isSirenEnabled() {
+        return prefs.getBoolean(KEY_SIREN_ENABLED, true);
+    }
+
+    public void setSirenEnabled(boolean enabled) {
+        prefs.edit().putBoolean(KEY_SIREN_ENABLED, enabled).apply();
+    }
+
+    public boolean isFlashEnabled() {
+        return prefs.getBoolean(KEY_FLASH_ENABLED, true);
+    }
+
+    public void setFlashEnabled(boolean enabled) {
+        prefs.edit().putBoolean(KEY_FLASH_ENABLED, enabled).apply();
+    }
+
+    public MedicalProfile getMedicalProfile() {
+        return new MedicalProfile(
+                prefs.getString(KEY_MED_NAME, ""),
+                prefs.getString(KEY_MED_BLOOD, MedicalProfile.BLOOD_UNKNOWN),
+                prefs.getString(KEY_MED_ALLERGIES, ""),
+                prefs.getString(KEY_MED_CONDITIONS, ""),
+                prefs.getString(KEY_MED_ADDRESS, ""),
+                prefs.getBoolean(KEY_MED_INCLUDE_SMS, true)
+        );
+    }
+
+    public void saveMedicalProfile(MedicalProfile profile) {
+        prefs.edit()
+                .putString(KEY_MED_NAME, profile.getFullName())
+                .putString(KEY_MED_BLOOD, profile.getBloodType())
+                .putString(KEY_MED_ALLERGIES, profile.getAllergies())
+                .putString(KEY_MED_CONDITIONS, profile.getConditions())
+                .putString(KEY_MED_ADDRESS, profile.getAddressNote())
+                .putBoolean(KEY_MED_INCLUDE_SMS, profile.isIncludeInSms())
+                .apply();
     }
 }

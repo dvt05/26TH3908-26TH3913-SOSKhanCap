@@ -30,6 +30,7 @@ import androidx.core.content.ContextCompat;
 import com.example.soskhancap.R;
 import com.example.soskhancap.data.PrefsManager;
 import com.example.soskhancap.ui.MainActivity;
+import com.example.soskhancap.util.AlarmFlashHelper;
 import com.example.soskhancap.util.PermissionHelper;
 import com.example.soskhancap.util.ShakeDetector;
 import com.example.soskhancap.util.SosDispatcher;
@@ -40,6 +41,7 @@ public class ShakeMonitorService extends Service implements SensorEventListener 
     public static final String ACTION_STOP = "com.example.soskhancap.action.STOP_MONITOR";
     public static final String ACTION_UPDATE_SENSITIVITY = "com.example.soskhancap.action.UPDATE_SENSITIVITY";
     public static final String ACTION_CANCEL_SOS = "com.example.soskhancap.action.CANCEL_SHAKE_SOS";
+    public static final String ACTION_STOP_ALARM = "com.example.soskhancap.action.STOP_SHAKE_ALARM";
 
     private static final String CHANNEL_MONITOR = "sos_monitor_channel";
     private static final String CHANNEL_COUNTDOWN = "sos_countdown_channel";
@@ -51,6 +53,7 @@ public class ShakeMonitorService extends Service implements SensorEventListener 
     private PrefsManager prefsManager;
     private SosDispatcher sosDispatcher;
     private ShakeDetector shakeDetector;
+    private AlarmFlashHelper alarmFlashHelper;
     private SensorManager sensorManager;
     private Sensor accelerometer;
     private PowerManager.WakeLock wakeLock;
@@ -89,6 +92,7 @@ public class ShakeMonitorService extends Service implements SensorEventListener 
         prefsManager = new PrefsManager(this);
         sosDispatcher = new SosDispatcher(this);
         shakeDetector = new ShakeDetector(prefsManager.getShakeSensitivity());
+        alarmFlashHelper = new AlarmFlashHelper(this);
         sensorManager = (SensorManager) getSystemService(SENSOR_SERVICE);
         notificationManager = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
         mainHandler = new Handler(Looper.getMainLooper());
@@ -115,6 +119,14 @@ public class ShakeMonitorService extends Service implements SensorEventListener 
             return START_STICKY;
         }
 
+        if (ACTION_STOP_ALARM.equals(action)) {
+            alarmFlashHelper.stopAll();
+            if (notificationManager != null) {
+                notificationManager.cancel(NOTIF_ID_RESULT);
+            }
+            return START_STICKY;
+        }
+
         if (!startForegroundCompat()) {
             stopSelf();
             return START_NOT_STICKY;
@@ -136,7 +148,6 @@ public class ShakeMonitorService extends Service implements SensorEventListener 
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
                 boolean hasLocation = PermissionHelper.hasPermission(this, Manifest.permission.ACCESS_FINE_LOCATION)
                         || PermissionHelper.hasPermission(this, Manifest.permission.ACCESS_COARSE_LOCATION);
-                // Chỉ gắn cờ location khi đã được cấp quyền vị trí để không bị SecurityException trên Android 14/15
                 int fgsType = hasLocation
                         ? (ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE | ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION)
                         : ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE;
@@ -159,7 +170,6 @@ public class ShakeMonitorService extends Service implements SensorEventListener 
     }
 
     private void acquireWakeLock() {
-        // Giữ CPU hoạt động nhẹ (PARTIAL_WAKE_LOCK) để cảm biến gia tốc không bị ngủ khi tắt màn hình
         if (wakeLock != null && wakeLock.isHeld()) {
             return;
         }
@@ -218,6 +228,9 @@ public class ShakeMonitorService extends Service implements SensorEventListener 
         }
         isCountingDown = true;
         vibrate(250);
+        if (prefsManager.isFlashEnabled()) {
+            alarmFlashHelper.startSosFlash();
+        }
 
         countdownTimer = new CountDownTimer(SHAKE_COUNTDOWN_MS, 1000L) {
             @Override
@@ -230,7 +243,9 @@ public class ShakeMonitorService extends Service implements SensorEventListener 
             public void onFinish() {
                 cancelCountdownNotification();
                 vibrate(400);
-                // fromBackground = true để nếu hệ điều hành chặn tự gọi từ nền thì hiện thông báo chạm gọi
+                if (prefsManager.isSirenEnabled()) {
+                    alarmFlashHelper.startSiren();
+                }
                 sosDispatcher.dispatch(true, report -> {
                     isCountingDown = false;
                     showResultNotification(report.summary);
@@ -247,6 +262,7 @@ public class ShakeMonitorService extends Service implements SensorEventListener 
         }
         isCountingDown = false;
         shakeDetector.reset();
+        alarmFlashHelper.stopAll();
         cancelCountdownNotification();
         vibrate(100);
     }
@@ -302,17 +318,28 @@ public class ShakeMonitorService extends Service implements SensorEventListener 
         if (notificationManager == null) {
             return;
         }
-        Notification notif = new NotificationCompat.Builder(this, CHANNEL_COUNTDOWN)
+        NotificationCompat.Builder builder = new NotificationCompat.Builder(this, CHANNEL_COUNTDOWN)
                 .setSmallIcon(R.drawable.ic_sos_shield)
                 .setContentTitle("Đã kích hoạt SOS từ cảm biến lắc")
                 .setContentText(summary)
                 .setStyle(new NotificationCompat.BigTextStyle().bigText(summary))
                 .setPriority(NotificationCompat.PRIORITY_HIGH)
-                .setAutoCancel(true)
-                .build();
+                .setAutoCancel(true);
+
+        if (alarmFlashHelper.isAnyRunning()) {
+            Intent stopAlarmIntent = new Intent(this, ShakeMonitorService.class);
+            stopAlarmIntent.setAction(ACTION_STOP_ALARM);
+            PendingIntent stopPending = PendingIntent.getService(
+                    this,
+                    NOTIF_ID_RESULT,
+                    stopAlarmIntent,
+                    PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
+            );
+            builder.addAction(R.drawable.ic_siren, "Tắt còi & đèn", stopPending);
+        }
 
         try {
-            notificationManager.notify(NOTIF_ID_RESULT, notif);
+            notificationManager.notify(NOTIF_ID_RESULT, builder.build());
         } catch (SecurityException ignored) {
         }
     }
@@ -357,6 +384,7 @@ public class ShakeMonitorService extends Service implements SensorEventListener 
     @Override
     public void onDestroy() {
         cancelShakeCountdown();
+        alarmFlashHelper.stopAll();
         unregisterShakeSensor();
         releaseWakeLock();
         super.onDestroy();
