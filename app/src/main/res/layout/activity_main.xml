@@ -52,7 +52,7 @@
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_gravity="center_horizontal"
-        android:layout_marginTop="20dp"
+        android:layout_marginTop="16dp"
         android:background="@drawable/bg_pill_ready"
         android:gravity="center_vertical"
         android:orientation="horizontal"
@@ -77,6 +77,7 @@
         android:layout_weight="1">
 
         <FrameLayout
+            android:id="@+id/layoutSosButtonArea"
             android:layout_width="224dp"
             android:layout_height="224dp"
             android:layout_gravity="center"
@@ -112,12 +113,74 @@
                     android:textStyle="bold" />
             </LinearLayout>
         </FrameLayout>
+
+        <LinearLayout
+            android:id="@+id/layoutCountdownCard"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_gravity="center"
+            android:background="@drawable/bg_card"
+            android:gravity="center_horizontal"
+            android:orientation="vertical"
+            android:padding="22dp"
+            android:visibility="gone">
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="ĐANG KÍCH HOẠT SOS"
+                android:textColor="@color/sos_red"
+                android:textSize="13sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/tvCountdownNumber"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:text="5"
+                android:textColor="@color/sos_red"
+                android:textSize="64sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/tvCountdownHint"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:gravity="center"
+                android:text="Sẽ gửi SMS kèm link Google Maps và gọi Người chính"
+                android:textColor="@color/text_secondary"
+                android:textSize="13sp" />
+
+            <Button
+                android:id="@+id/btnCancelSos"
+                android:layout_width="match_parent"
+                android:layout_height="52dp"
+                android:layout_marginTop="16dp"
+                android:backgroundTint="@color/text_primary"
+                android:text="HỦY SOS NGAY"
+                android:textAllCaps="false"
+                android:textColor="@color/card_bg"
+                android:textSize="15sp"
+                android:textStyle="bold" />
+        </LinearLayout>
     </FrameLayout>
+
+    <TextView
+        android:id="@+id/tvLastResult"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginBottom="10dp"
+        android:background="@drawable/bg_card"
+        android:padding="12dp"
+        android:textColor="@color/text_primary"
+        android:textSize="12.5sp"
+        android:visibility="gone" />
 
     <TextView
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginBottom="16dp"
+        android:layout_marginBottom="14dp"
         android:gravity="center"
         android:text="Nhấn nút SOS khi khẩn cấp. App không tự gọi 113/114/115."
         android:textColor="@color/text_secondary"

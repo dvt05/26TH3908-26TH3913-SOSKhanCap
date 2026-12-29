@@ -9,6 +9,8 @@ import android.provider.Settings;
 import androidx.appcompat.app.AlertDialog;
 import androidx.core.content.ContextCompat;
 
+import java.util.ArrayList;
+
 public final class PermissionHelper {
 
     private PermissionHelper() {
@@ -17,6 +19,16 @@ public final class PermissionHelper {
     public static boolean hasPermission(Context context, String permission) {
         return ContextCompat.checkSelfPermission(context, permission)
                 == PackageManager.PERMISSION_GRANTED;
+    }
+
+    public static String[] getMissingPermissions(Context context, String[] permissions) {
+        ArrayList<String> missing = new ArrayList<>();
+        for (String perm : permissions) {
+            if (!hasPermission(context, perm)) {
+                missing.add(perm);
+            }
+        }
+        return missing.toArray(new String[0]);
     }
 
     // Giải thích rõ lý do cần quyền khi người dùng từ chối và cung cấp lối tắt mở Cài đặt, tránh crash
