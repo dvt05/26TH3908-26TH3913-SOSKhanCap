@@ -21,8 +21,10 @@ import androidx.appcompat.app.AppCompatActivity;
 
 import com.example.soskhancap.R;
 import com.example.soskhancap.data.AuthManager;
+import com.example.soskhancap.data.PrefsManager;
 import com.example.soskhancap.data.SosDbHelper;
 import com.example.soskhancap.model.ContactItem;
+import com.example.soskhancap.service.ShakeMonitorService;
 import com.example.soskhancap.util.InsetHelper;
 import com.example.soskhancap.util.PermissionHelper;
 import com.example.soskhancap.util.SosDispatcher;
@@ -40,6 +42,7 @@ public class MainActivity extends AppCompatActivity {
 
     private AuthManager authManager;
     private SosDbHelper dbHelper;
+    private PrefsManager prefsManager;
     private SosDispatcher sosDispatcher;
 
     private TextView tvUserEmail;
@@ -65,10 +68,9 @@ public class MainActivity extends AppCompatActivity {
                 if (stillMissing.length == 0) {
                     startSosCountdown();
                 } else {
-                    // Dù thiếu một vài quyền vẫn cho phép tiếp tục chế độ an toàn hoặc mở Cài đặt, tuyệt đối không crash
                     new AlertDialog.Builder(this)
                             .setTitle("Chưa đủ quyền khẩn cấp")
-                            .setMessage("Một số quyền (Vị trí, Gửi SMS, Gọi điện) bị từ chối nên chức năng tương ứng sẽ bị hạn chế. Bạn muốn cấp lại quyền hay tiếp tục gửi SOS với quyền hiện có?")
+                            .setMessage("Một số quyền (Vị trí, Gửi SMS, Gọi điện) bị từ chối nên chức năng tương ứng sẽ bị hạn chế. Bạn muốn mở Cài đặt hay tiếp tục gửi SOS với quyền hiện có?")
                             .setNegativeButton("Hủy", null)
                             .setNeutralButton("Mở Cài đặt", (d, w) -> PermissionHelper.openAppSettings(this))
                             .setPositiveButton("Vẫn gửi SOS", (d, w) -> startSosCountdown())
@@ -81,7 +83,6 @@ public class MainActivity extends AppCompatActivity {
         super.onCreate(savedInstanceState);
 
         authManager = new AuthManager();
-        // Bảo vệ màn hình chính: nếu phiên đăng nhập không còn thì quay về LoginActivity
         if (!authManager.isLoggedIn()) {
             backToLogin();
             return;
@@ -91,6 +92,7 @@ public class MainActivity extends AppCompatActivity {
         InsetHelper.applySystemBarPadding(findViewById(R.id.rootMain));
 
         dbHelper = new SosDbHelper(this);
+        prefsManager = new PrefsManager(this);
         sosDispatcher = new SosDispatcher(this);
 
         bindViews();
@@ -101,7 +103,11 @@ public class MainActivity extends AppCompatActivity {
     @Override
     protected void onResume() {
         super.onResume();
-        refreshContactStatus();
+        refreshStatus();
+        // Khôi phục dịch vụ lắc nền nếu người dùng đang bật trong Cài đặt
+        if (prefsManager.isBackgroundEnabled()) {
+            ShakeMonitorService.start(this);
+        }
     }
 
     @Override
@@ -173,7 +179,6 @@ public class MainActivity extends AppCompatActivity {
         btnCancelSos.setEnabled(true);
         vibrateShort(150);
 
-        // Đếm ngược 5 giây để người dùng kịp hủy nếu lỡ tay bấm nhầm
         countdownTimer = new CountDownTimer(COUNTDOWN_MS, 1000L) {
             @Override
             public void onTick(long millisUntilFinished) {
@@ -233,13 +238,14 @@ public class MainActivity extends AppCompatActivity {
         }
     }
 
-    private void refreshContactStatus() {
+    private void refreshStatus() {
         ArrayList<ContactItem> contacts = dbHelper.getAllContacts();
+        String bgLabel = prefsManager.isBackgroundEnabled() ? " · Lắc nền: BẬT" : "";
         if (contacts.isEmpty()) {
-            tvStatus.setText("Chưa chọn người thân · Bấm Danh bạ để thêm");
+            tvStatus.setText("Chưa chọn người thân · Bấm Danh bạ" + bgLabel);
         } else {
             ContactItem primary = contacts.get(0);
-            tvStatus.setText("Sẵn sàng · " + contacts.size() + "/2 người thân (Chính: " + primary.getName() + ")");
+            tvStatus.setText(contacts.size() + "/2 người thân (Chính: " + primary.getName() + ")" + bgLabel);
         }
     }
 
@@ -250,6 +256,9 @@ public class MainActivity extends AppCompatActivity {
                 .setNegativeButton("Hủy", null)
                 .setPositiveButton("Đăng xuất", (dialog, which) -> {
                     cancelCountdownInternal();
+                    // Dừng dịch vụ chạy nền khi đăng xuất để không còn lắng nghe cảm biến
+                    prefsManager.setBackgroundEnabled(false);
+                    ShakeMonitorService.stop(this);
                     authManager.logout();
                     backToLogin();
                 })
