@@ -15,11 +15,16 @@ import android.telephony.TelephonyManager;
 import androidx.core.app.NotificationCompat;
 
 import com.example.soskhancap.R;
+import com.example.soskhancap.data.CloudSyncManager;
 import com.example.soskhancap.data.PrefsManager;
 import com.example.soskhancap.data.SosDbHelper;
 import com.example.soskhancap.model.ContactItem;
+import com.example.soskhancap.model.SosHistoryItem;
 
+import java.text.SimpleDateFormat;
 import java.util.ArrayList;
+import java.util.Date;
+import java.util.Locale;
 
 public class SosDispatcher {
 
@@ -59,12 +64,14 @@ public class SosDispatcher {
     private final SosDbHelper dbHelper;
     private final PrefsManager prefsManager;
     private final LocationHelper locationHelper;
+    private final CloudSyncManager cloudSyncManager;
 
     public SosDispatcher(Context context) {
         this.context = context.getApplicationContext();
         this.dbHelper = new SosDbHelper(this.context);
         this.prefsManager = new PrefsManager(this.context);
         this.locationHelper = new LocationHelper(this.context);
+        this.cloudSyncManager = new CloudSyncManager(this.context);
     }
 
     // Chặn tuyệt đối các số khẩn cấp quốc gia để ứng dụng không tự động gọi 113/114/115
@@ -150,12 +157,13 @@ public class SosDispatcher {
                     callNote = "đã hiện thông báo bấm gọi " + primary.getName();
                 }
             } else {
-                // Nếu người dùng từ chối quyền CALL_PHONE thì mở bàn phím quay số sẵn (ACTION_DIAL), không crash
                 openDialerFallback(primary.getPhone());
                 callNote = "chưa có quyền tự gọi, đã mở bàn phím quay số";
             }
 
             String summary = smsNote + " · " + callNote;
+            saveHistoryAndSync(fromBackground, locationResult, summary);
+
             callback.onComplete(new DispatchReport(
                     smsSent,
                     contacts.size(),
@@ -165,6 +173,46 @@ public class SosDispatcher {
                     locationResult
             ));
         });
+    }
+
+    private void saveHistoryAndSync(
+            boolean fromBackground,
+            LocationHelper.LocationResult location,
+            String summary
+    ) {
+        long nowMs = System.currentTimeMillis();
+        String createdAt = new SimpleDateFormat("dd/MM/yyyy HH:mm:ss", Locale.getDefault())
+                .format(new Date(nowMs));
+        String source = fromBackground ? "Lắc máy" : "Thủ công";
+
+        SosHistoryItem draft = new SosHistoryItem(
+                0,
+                nowMs,
+                createdAt,
+                location.latitude,
+                location.longitude,
+                location.mapsLink,
+                summary,
+                source,
+                false
+        );
+
+        // Luôn lưu SQLite trước (offline-first) rồi mới đồng bộ lên Firestore để không mất dữ liệu khi mất mạng
+        long rowId = dbHelper.insertHistory(draft);
+        if (rowId > 0) {
+            SosHistoryItem saved = new SosHistoryItem(
+                    (int) rowId,
+                    nowMs,
+                    createdAt,
+                    location.latitude,
+                    location.longitude,
+                    location.mapsLink,
+                    summary,
+                    source,
+                    false
+            );
+            cloudSyncManager.uploadSingleAsync(saved);
+        }
     }
 
     private ContactItem findPrimary(ArrayList<ContactItem> contacts) {
@@ -197,7 +245,6 @@ public class SosDispatcher {
             if (smsManager == null) {
                 return false;
             }
-            // Tin nhắn tiếng Việt có dấu > 70 ký tự phải chia đoạn bằng divideMessage để tránh lỗi gửi thất bại
             ArrayList<String> parts = smsManager.divideMessage(body);
             smsManager.sendMultipartTextMessage(phone, null, parts, null, null);
             return true;

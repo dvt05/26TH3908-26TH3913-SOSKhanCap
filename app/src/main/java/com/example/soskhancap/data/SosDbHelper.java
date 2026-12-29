@@ -7,6 +7,7 @@ import android.database.sqlite.SQLiteDatabase;
 import android.database.sqlite.SQLiteOpenHelper;
 
 import com.example.soskhancap.model.ContactItem;
+import com.example.soskhancap.model.SosHistoryItem;
 
 import java.util.ArrayList;
 
@@ -15,7 +16,7 @@ public class SosDbHelper extends SQLiteOpenHelper {
     public static final int MAX_CONTACTS = 2;
 
     private static final String DB_NAME = "soskhancap.db";
-    private static final int DB_VERSION = 1;
+    private static final int DB_VERSION = 2;
 
     private static final String TABLE_CONTACTS = "contacts";
     private static final String COL_ID = "id";
@@ -23,30 +24,58 @@ public class SosDbHelper extends SQLiteOpenHelper {
     private static final String COL_PHONE = "phone";
     private static final String COL_IS_PRIMARY = "is_primary";
 
+    private static final String TABLE_HISTORY = "sos_history";
+    private static final String COL_TIMESTAMP_MS = "timestamp_ms";
+    private static final String COL_CREATED_AT = "created_at";
+    private static final String COL_LAT = "latitude";
+    private static final String COL_LNG = "longitude";
+    private static final String COL_MAPS_LINK = "maps_link";
+    private static final String COL_RESULT_STATUS = "result_status";
+    private static final String COL_TRIGGER_SOURCE = "trigger_source";
+    private static final String COL_SYNCED = "synced";
+
     public SosDbHelper(Context context) {
         super(context, DB_NAME, null, DB_VERSION);
     }
 
     @Override
     public void onCreate(SQLiteDatabase db) {
-        String createContactsSql = "CREATE TABLE " + TABLE_CONTACTS + " ("
+        String createContactsSql = "CREATE TABLE IF NOT EXISTS " + TABLE_CONTACTS + " ("
                 + COL_ID + " INTEGER PRIMARY KEY AUTOINCREMENT, "
                 + COL_NAME + " TEXT NOT NULL, "
                 + COL_PHONE + " TEXT NOT NULL, "
                 + COL_IS_PRIMARY + " INTEGER NOT NULL DEFAULT 0"
                 + ")";
         db.execSQL(createContactsSql);
+        createHistoryTable(db);
     }
 
     @Override
     public void onUpgrade(SQLiteDatabase db, int oldVersion, int newVersion) {
-        // Sẽ bổ sung bảng sos_history bằng CREATE TABLE IF NOT EXISTS ở Giai đoạn 5 để không mất danh bạ cũ
+        // Dùng CREATE TABLE IF NOT EXISTS để nâng cấp DB từ v1 lên v2 mà không làm mất danh bạ đã lưu
+        if (oldVersion < 2) {
+            createHistoryTable(db);
+        }
+    }
+
+    private void createHistoryTable(SQLiteDatabase db) {
+        String sql = "CREATE TABLE IF NOT EXISTS " + TABLE_HISTORY + " ("
+                + COL_ID + " INTEGER PRIMARY KEY AUTOINCREMENT, "
+                + COL_TIMESTAMP_MS + " INTEGER NOT NULL, "
+                + COL_CREATED_AT + " TEXT NOT NULL, "
+                + COL_LAT + " REAL NOT NULL DEFAULT 0, "
+                + COL_LNG + " REAL NOT NULL DEFAULT 0, "
+                + COL_MAPS_LINK + " TEXT NOT NULL DEFAULT '', "
+                + COL_RESULT_STATUS + " TEXT NOT NULL, "
+                + COL_TRIGGER_SOURCE + " TEXT NOT NULL DEFAULT 'Thủ công', "
+                + COL_SYNCED + " INTEGER NOT NULL DEFAULT 0"
+                + ")";
+        db.execSQL(sql);
     }
 
     public ArrayList<ContactItem> getAllContacts() {
         ArrayList<ContactItem> list = new ArrayList<>();
         SQLiteDatabase db = getReadableDatabase();
-        // Sắp xếp is_primary DESC để Người chính luôn đứng đầu danh sách
         try (Cursor c = db.query(
                 TABLE_CONTACTS,
                 null,
@@ -93,14 +122,12 @@ public class SosDbHelper extends SQLiteOpenHelper {
         }
     }
 
-    // Trả về id mới (> 0), -1 nếu đã đủ 2 người, hoặc -2 nếu trùng số điện thoại
     public long addContact(String name, String rawPhone) {
         String cleanPhone = normalizePhone(rawPhone);
         if (cleanPhone.isEmpty()) {
             return -3;
         }
         int currentCount = getContactCount();
-        // Khóa giới hạn tối đa 2 người ngay tại tầng dữ liệu để đảm bảo đúng quy tắc nghiệp vụ
         if (currentCount >= MAX_CONTACTS) {
             return -1;
         }
@@ -112,7 +139,6 @@ public class SosDbHelper extends SQLiteOpenHelper {
         ContentValues values = new ContentValues();
         values.put(COL_NAME, safeName);
         values.put(COL_PHONE, cleanPhone);
-        // Người đầu tiên thêm vào mặc định là Người chính để luôn có người nhận cuộc gọi SOS
         values.put(COL_IS_PRIMARY, currentCount == 0 ? 1 : 0);
 
         return getWritableDatabase().insert(TABLE_CONTACTS, null, values);
@@ -120,7 +146,6 @@ public class SosDbHelper extends SQLiteOpenHelper {
 
     public void setPrimaryContact(int contactId) {
         SQLiteDatabase db = getWritableDatabase();
-        // Dùng transaction để đảm bảo luôn có duy nhất 1 người chính, không bị trạng thái nửa chừng
         db.beginTransaction();
         try {
             ContentValues reset = new ContentValues();
@@ -143,7 +168,6 @@ public class SosDbHelper extends SQLiteOpenHelper {
         try {
             db.delete(TABLE_CONTACTS, COL_ID + " = ?", new String[]{String.valueOf(contactId)});
 
-            // Nếu vừa xóa Người chính mà vẫn còn Người phụ thì tự đôn người còn lại lên làm Người chính
             ArrayList<ContactItem> remaining = getAllContacts();
             boolean hasPrimary = false;
             for (ContactItem item : remaining) {
@@ -168,7 +192,90 @@ public class SosDbHelper extends SQLiteOpenHelper {
         }
     }
 
-    // Chuẩn hóa số điện thoại (chỉ giữ dấu + đầu và chữ số) để tránh lưu trùng và gọi/gửi SMS chính xác
+    public long insertHistory(SosHistoryItem item) {
+        ContentValues values = new ContentValues();
+        values.put(COL_TIMESTAMP_MS, item.getTimestampMs());
+        values.put(COL_CREATED_AT, item.getCreatedAt());
+        values.put(COL_LAT, item.getLatitude());
+        values.put(COL_LNG, item.getLongitude());
+        values.put(COL_MAPS_LINK, item.getMapsLink());
+        values.put(COL_RESULT_STATUS, item.getResultStatus());
+        values.put(COL_TRIGGER_SOURCE, item.getTriggerSource());
+        values.put(COL_SYNCED, item.isSynced() ? 1 : 0);
+        return getWritableDatabase().insert(TABLE_HISTORY, null, values);
+    }
+
+    public ArrayList<SosHistoryItem> getAllHistory() {
+        return queryHistory(null, null);
+    }
+
+    public ArrayList<SosHistoryItem> getUnsyncedHistory() {
+        return queryHistory(COL_SYNCED + " = ?", new String[]{"0"});
+    }
+
+    private ArrayList<SosHistoryItem> queryHistory(String selection, String[] selectionArgs) {
+        ArrayList<SosHistoryItem> list = new ArrayList<>();
+        SQLiteDatabase db = getReadableDatabase();
+        try (Cursor c = db.query(
+                TABLE_HISTORY,
+                null,
+                selection,
+                selectionArgs,
+                null,
+                null,
+                COL_TIMESTAMP_MS + " DESC, " + COL_ID + " DESC"
+        )) {
+            while (c.moveToNext()) {
+                list.add(new SosHistoryItem(
+                        c.getInt(c.getColumnIndexOrThrow(COL_ID)),
+                        c.getLong(c.getColumnIndexOrThrow(COL_TIMESTAMP_MS)),
+                        c.getString(c.getColumnIndexOrThrow(COL_CREATED_AT)),
+                        c.getDouble(c.getColumnIndexOrThrow(COL_LAT)),
+                        c.getDouble(c.getColumnIndexOrThrow(COL_LNG)),
+                        c.getString(c.getColumnIndexOrThrow(COL_MAPS_LINK)),
+                        c.getString(c.getColumnIndexOrThrow(COL_RESULT_STATUS)),
+                        c.getString(c.getColumnIndexOrThrow(COL_TRIGGER_SOURCE)),
+                        c.getInt(c.getColumnIndexOrThrow(COL_SYNCED)) == 1
+                ));
+            }
+        }
+        return list;
+    }
+
+    public boolean existsHistoryByTimestamp(long timestampMs) {
+        SQLiteDatabase db = getReadableDatabase();
+        try (Cursor c = db.query(
+                TABLE_HISTORY,
+                new String[]{COL_ID},
+                COL_TIMESTAMP_MS + " = ?",
+                new String[]{String.valueOf(timestampMs)},
+                null,
+                null,
+                null
+        )) {
+            return c.moveToFirst();
+        }
+    }
+
+    public void markHistorySynced(int historyId) {
+        ContentValues values = new ContentValues();
+        values.put(COL_SYNCED, 1);
+        getWritableDatabase().update(
+                TABLE_HISTORY,
+                values,
+                COL_ID + " = ?",
+                new String[]{String.valueOf(historyId)}
+        );
+    }
+
+    public void deleteHistory(int historyId) {
+        getWritableDatabase().delete(
+                TABLE_HISTORY,
+                COL_ID + " = ?",
+                new String[]{String.valueOf(historyId)}
+        );
+    }
+
     public static String normalizePhone(String rawPhone) {
         if (rawPhone == null) {
             return "";
